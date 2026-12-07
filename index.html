@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Player</title>
+<style>body{background:#111;color:#ddd;font:16px system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+form{display:flex;flex-direction:column;gap:12px;width:min(320px,90vw)}input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}button{background:#2a6}#m{color:#9cf;min-height:1.2em}</style>
+<form id=f><div>Enter unlock key</div><input id=k type=password autocomplete=off><button>Unlock</button><div id=m></div><a id=forget href="#" style="color:#888;font-size:13px">Forget on this device</a></form>
+<script>
+const m=document.getElementById('m');
+const enc=async(n)=>new Uint8Array(await (await fetch('enc/'+n,{cache:'no-cache'})).arrayBuffer());
+async function sw(){const r=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));return navigator.serviceWorker.controller;}
+const types={js:'text/javascript',wasm:'application/wasm',html:'text/html',json:'application/json',toml:'text/plain',gba:'application/octet-stream',bin:'application/octet-stream'};
+async function dec(key,b){return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12)));}
+async function ready(){const c=await caches.open('bey-dec-v1');return !!(await c.match(location.href.replace(/[^/]*$/,'')+'app/index.html'));}
+(async()=>{ if(!window.isSecureContext||!navigator.serviceWorker){m.textContent='Needs https.';return;}
+ await sw(); if(await ready()){location.replace('app/');return;} })();
+document.getElementById('forget').onclick=async e=>{e.preventDefault();await caches.delete('bey-dec-v1');m.textContent='Cleared.';};
+document.getElementById('f').onsubmit=async ev=>{ev.preventDefault();
+ try{m.textContent='Unlocking…';const pw=document.getElementById('k').value.trim();
+ const salt=await enc('salt.bin');
+ const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
+ let idx; try{idx=JSON.parse(new TextDecoder().decode(await dec(key,await enc('index.bin'))));}catch(e){m.textContent='Wrong key.';return;}
+ const ctl=await sw(); let n=0;
+ for(const it of idx){const bytes=await dec(key,await enc(it.name)); const ext=it.f.split('.').pop();
+  const ack=new Promise(r=>{const h=e=>{if(e.data&&e.data.f===it.f){navigator.serviceWorker.removeEventListener('message',h);r();}};navigator.serviceWorker.addEventListener('message',h);});
+  ctl.postMessage({t:'put',f:it.f,type:types[ext]||'application/octet-stream',bytes},[bytes.buffer]);await ack;m.textContent='Unlocking… '+(++n)+'/'+idx.length;}
+ location.replace('app/');
+ }catch(e){m.textContent='Error: '+e.message;}};
+</script>
